@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>{{ project.name }} — Tracking Terminal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans:['Inter','sans-serif'], mono:['JetBrains Mono','monospace'] },
+          colors: {
+            surface:{ DEFAULT:'#0f1117', 1:'#161b25', 2:'#1d2535', 3:'#252e42' },
+            accent:{ DEFAULT:'#4f8ef7', dim:'#3a6fd4' },
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background:#0f1117; font-family:'Inter',sans-serif; }
+    .grid-bg { background-image:linear-gradient(rgba(79,142,247,0.025) 1px,transparent 1px),linear-gradient(90deg,rgba(79,142,247,0.025) 1px,transparent 1px); background-size:48px 48px; }
+    .card { background:#161b25; border:1px solid rgba(79,142,247,0.12); border-radius:14px; }
+    .card-sm { background:#1d2535; border:1px solid rgba(79,142,247,0.1); border-radius:10px; }
+    .input-field { background:#252e42; border:1px solid rgba(79,142,247,0.2); border-radius:8px; color:#e2e8f0; transition:border-color .2s,box-shadow .2s; }
+    .input-field:focus { outline:none; border-color:#4f8ef7; box-shadow:0 0 0 3px rgba(79,142,247,0.1); }
+    select.input-field option { background:#252e42; }
+    .btn-primary { background:linear-gradient(135deg,#4f8ef7,#3a6fd4); transition:opacity .2s,transform .1s; }
+    .btn-primary:hover { opacity:.9; }
+    .btn-sm { padding:5px 12px; font-size:12px; border-radius:6px; font-weight:500; }
+    /* Custom range slider */
+    input[type=range] { -webkit-appearance:none; background:transparent; }
+    input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:2px; background:#252e42; }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; border-radius:50%; background:#4f8ef7; border:2px solid #0f1117; cursor:pointer; margin-top:-6px; box-shadow:0 0 8px rgba(79,142,247,0.4); }
+    input[type=range]:focus { outline:none; }
+    /* Phase tabs */
+    .phase-tab { cursor:pointer; padding:8px 14px; border-radius:8px; font-size:13px; font-weight:500; transition:all .15s; border:1px solid transparent; }
+    .phase-tab.active { background:#1d2535; border-color:rgba(79,142,247,0.3); color:#e2e8f0; }
+    .phase-tab:not(.active) { color:#64748b; }
+    .phase-tab:not(.active):hover { color:#94a3b8; background:#161b25; }
+    /* Task statuses */
+    .task-todo    { border-left:3px solid #4a5568; }
+    .task-inprog  { border-left:3px solid #f59e0b; }
+    .task-done    { border-left:3px solid #10d97e; opacity:.7; }
+    .task-blocked { border-left:3px solid #f43f5e; }
+    /* Checklist items */
+    .check-item { transition:all .2s; }
+    .check-item input[type=checkbox]:checked + label { text-decoration:line-through; color:#4a5568; }
+    /* Prediction display */
+    .prediction-value { font-family:'JetBrains Mono',monospace; }
+    .delta-positive { color:#f43f5e; }
+    .delta-negative { color:#10d97e; }
+    .delta-neutral  { color:#64748b; }
+    /* Timeline glow */
+    .timeline-glow { box-shadow:0 0 20px rgba(79,142,247,0.15); }
+    /* Log entries */
+    .log-entry { border-left:2px solid rgba(79,142,247,0.2); }
+    /* Toast */
+    #toast { transition:all .3s; }
+    .phase-prog-item { transition:all .3s; }
+    /* Priority badges */
+    .prio-high   { color:#f43f5e; background:rgba(244,63,94,0.1);   border:1px solid rgba(244,63,94,0.25); }
+    .prio-medium { color:#f59e0b; background:rgba(245,158,11,0.1);  border:1px solid rgba(245,158,11,0.25); }
+    .prio-low    { color:#10d97e; background:rgba(16,217,126,0.1);  border:1px solid rgba(16,217,126,0.25); }
+  </style>
+</head>
+<body class="min-h-screen grid-bg text-slate-300">
+
+  <!-- ── NAVBAR ── -->
+  <nav class="sticky top-0 z-50 border-b border-white/5" style="background:rgba(15,17,23,0.92);backdrop-filter:blur(16px);">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between h-14">
+      <div class="flex items-center gap-2 text-sm min-w-0">
+        <a href="{{ url_for('dashboard') }}" class="text-slate-500 hover:text-slate-300 transition-colors flex-shrink-0">
+          PM Intelligence
+        </a>
+        <span class="text-slate-700">/</span>
+        <span class="text-white font-medium truncate max-w-xs">{{ project.name }}</span>
+        <span class="ml-1 text-xs font-mono px-2 py-0.5 rounded border
+          {% if project.status=='Active' %}border-emerald-700/40 text-emerald-400 bg-emerald-900/20
+          {% elif project.status=='Completed' %}border-accent/30 text-accent bg-accent/8
+          {% else %}border-amber-700/40 text-amber-400 bg-amber-900/20{% endif %}">
+          {{ project.status }}
+        </span>
+      </div>
+      <div class="flex items-center gap-3 flex-shrink-0">
+        {% if is_owner %}
+        <!-- Advance Phase -->
+        <form method="POST" action="{{ url_for('advance_phase', project_id=project.id) }}"
+              onsubmit="return confirm('Advance to next phase?')">
+          <button type="submit"
+            class="text-xs font-medium px-3 py-1.5 rounded-lg bg-accent/10 border border-accent/20 text-accent hover:bg-accent/20 transition-colors">
+            {% if project.current_phase == 'Deployment' %}
+              Mark Complete
+            {% else %}
+              Next Phase →
+            {% endif %}
+          </button>
+        </form>
+        {% endif %}
+        <a href="{{ url_for('logout') }}" class="text-xs text-slate-600 hover:text-slate-400">Sign out</a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Toast notification -->
+  <div id="toast" class="fixed bottom-6 right-6 z-50 hidden px-5 py-3 rounded-xl text-sm font-medium
+       border shadow-2xl backdrop-blur-sm" style="background:rgba(22,27,37,0.95);">
+    <span id="toastMsg"></span>
+  </div>
+
+  <!-- Flash messages -->
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-4 space-y-2">
+      {% for category, message in messages %}
+      <div class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm
+        {% if category=='success'%}bg-emerald-900/20 border border-emerald-700/30 text-emerald-300
+        {% elif category=='error'%}bg-rose-900/20 border border-rose-700/30 text-rose-300
+        {% else %}bg-blue-900/20 border border-blue-700/30 text-blue-300{% endif %}">
+        {{ message }}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+
+    <!-- ── ROW 1: Project Header + ML Prediction Panel ── -->
+    <div class="grid lg:grid-cols-3 gap-5 mb-6">
+
+      <!-- Project Meta -->
+      <div class="lg:col-span-2 card p-6">
+        <div class="flex items-start justify-between gap-4 mb-4">
+          <div>
+            <h1 class="text-xl font-bold text-white">{{ project.name }}</h1>
+            {% if project.description %}
+            <p class="text-slate-500 text-sm mt-1">{{ project.description }}</p>
+            {% endif %}
+          </div>
+          <div class="text-right flex-shrink-0">
+            <div class="text-xs text-slate-600 font-mono uppercase tracking-wider">Recommended SDLC</div>
+            <div class="text-accent font-mono font-semibold text-sm mt-0.5" id="sdlcLabel">
+              {{ project.recommended_sdlc }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Project parameters grid -->
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-3">
+          {% set params = [
+            ('Team Size',       project.team_size|int,             'people'),
+            ('Budget',          '$'~(project.budget_usd|int|string),''),
+            ('Req. Flex',       project.requirement_flexibility,    '/5'),
+            ('Client Avail',    project.client_availability,        '/5'),
+            ('Tech Complexity', project.technical_complexity,       '/5'),
+            ('Timeline',        project.timeline_constraint_weeks,  'wks'),
+          ] %}
+          {% for label, value, unit in params %}
+          <div class="card-sm p-3 text-center">
+            <div class="text-xs text-slate-600 mb-1">{{ label }}</div>
+            <div class="font-mono font-semibold text-white text-sm">{{ value }}<span class="text-slate-500 text-xs">{{ unit }}</span></div>
+          </div>
+          {% endfor %}
+        </div>
+
+        <!-- Phase Progress -->
+        <div class="mt-5">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs text-slate-500 uppercase tracking-wider font-medium">Phase Progress</span>
+            <span class="text-xs font-mono text-accent" id="currentPhaseLabel">{{ project.current_phase }}</span>
+          </div>
+          <div class="flex gap-1.5">
+            {% for phase in PHASES %}
+            {% set is_done    = PHASES.index(phase) < PHASES.index(project.current_phase) %}
+            {% set is_current = phase == project.current_phase %}
+            <div class="flex-1 h-2 rounded-full
+              {% if is_done %}    bg-accent/60
+              {% elif is_current %} bg-accent animate-pulse
+              {% else %}            bg-surface-3
+              {% endif %}"
+              title="{{ phase }}">
+            </div>
+            {% endfor %}
+          </div>
+          <div class="flex justify-between mt-1">
+            {% for phase in PHASES %}
+            <span class="text-xs
+              {% if phase == project.current_phase %} text-accent font-medium
+              {% else %} text-slate-600 {% endif %}
+              hidden sm:block" style="font-size:10px;">{{ phase[:3] }}</span>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <!-- ── NEURAL PREDICTION DISPLAY ── -->
+      <div class="card p-6 timeline-glow flex flex-col">
+        <div class="flex items-center gap-2 mb-4">
+          <div class="w-2 h-2 rounded-full bg-accent animate-pulse"></div>
+          <span class="text-xs font-mono text-slate-400 uppercase tracking-widest">Live Prediction</span>
+        </div>
+
+        <!-- Baseline vs Projected -->
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div class="card-sm p-3 text-center">
+            <div class="text-xs text-slate-600 mb-1">Baseline</div>
+            <div class="text-2xl font-bold font-mono text-white prediction-value">
+              {{ project.baseline_duration_weeks }}<span class="text-sm text-slate-500">w</span>
+            </div>
+          </div>
+          <div class="card-sm p-3 text-center">
+            <div class="text-xs text-slate-600 mb-1">Projected</div>
+            <div id="projectedWeeks" class="text-2xl font-bold font-mono prediction-value
+              {% set d = project.projected_duration_weeks - project.baseline_duration_weeks %}
+              {% if d > 0 %}text-rose-400{% elif d < 0 %}text-emerald-400{% else %}text-white{% endif %}">
+              {{ project.projected_duration_weeks }}<span class="text-sm text-slate-500">w</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Delta indicator -->
+        <div id="deltaDisplay" class="text-center mb-4 py-2 rounded-lg
+          {% set delta = project.projected_duration_weeks - project.baseline_duration_weeks %}
+          {% if delta > 0 %}bg-rose-900/20 border border-rose-700/20
+          {% elif delta < 0 %}bg-emerald-900/20 border border-emerald-700/20
+          {% else %}bg-surface-2 border border-surface-3{% endif %}">
+          <span id="deltaText" class="text-sm font-mono font-semibold
+            {% if delta > 0 %}text-rose-400{% elif delta < 0 %}text-emerald-400{% else %}text-slate-500{% endif %}">
+            {% if delta > 0 %}+{% endif %}{{ delta|round(1) }}w from baseline
+          </span>
+        </div>
+
+        <!-- Current tracking metrics display -->
+        <div class="space-y-2 text-xs font-mono">
+          <div class="flex justify-between items-center">
+            <span class="text-slate-600">scope_creep</span>
+            <span id="metricSCF" class="text-amber-400">{{ project.scope_creep_factor }}</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-slate-600">phase_velocity</span>
+            <span id="metricPV" class="text-accent">{{ project.phase_velocity }}</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-slate-600">defect_leakage</span>
+            <span id="metricDLR" class="text-purple-400">{{ project.defect_leakage_rate }}</span>
+          </div>
+        </div>
+
+        <div class="mt-auto pt-4">
+          <div class="h-px bg-surface-3 mb-3"></div>
+          <div class="flex items-center gap-1.5">
+            <div class="w-1.5 h-1.5 rounded-full bg-emerald-400"></div>
+            <span class="text-xs text-slate-600">Neural network active</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── ROW 2: Phase Tabs ── -->
+    <div class="flex items-center gap-1.5 mb-4 overflow-x-auto pb-1">
+      {% for phase in PHASES %}
+      <button class="phase-tab {% if phase == project.current_phase %}active{% endif %} flex-shrink-0"
+              onclick="switchPhase('{{ phase }}')">
+        <span class="flex items-center gap-1.5">
+          {% set done_count = tasks_by_phase[phase] | selectattr('status', 'equalto', 'Done') | list | length %}
+          {% set total_count = tasks_by_phase[phase] | length %}
+          {{ phase }}
+          {% if phase == project.current_phase %}
+          <span class="w-1.5 h-1.5 rounded-full bg-accent inline-block"></span>
+          {% endif %}
+          <span class="text-xs opacity-60 font-mono">{{ done_count }}/{{ total_count }}</span>
+        </span>
+      </button>
+      {% endfor %}
+    </div>
+
+    <!-- ── ROW 3: Three-column tracking terminal ── -->
+    <div class="grid lg:grid-cols-3 gap-5">
+
+      <!-- COL 1: Systemic Tracking Sliders -->
+      {% if is_owner %}
+      <div class="card p-5">
+        <div class="flex items-center gap-2 mb-4">
+          <div class="w-1.5 h-4 rounded-full bg-amber-400"></div>
+          <h3 class="font-semibold text-white text-sm">Tracking Terminal</h3>
+        </div>
+        <p class="text-xs text-slate-500 mb-5 leading-relaxed">
+          Adjust real-time systemic metrics. The neural network will instantly recalculate the projected delivery timeline.
+        </p>
+
+        <!-- Current Phase Selector -->
+        <div class="mb-4">
+          <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wider">Active Phase</label>
+          <select id="phaseSelector" class="input-field w-full px-3 py-2 text-sm cursor-pointer">
+            {% for phase in PHASES %}
+            <option value="{{ phase }}" {% if phase == project.current_phase %}selected{% endif %}>{{ phase }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Scope Creep Factor Slider -->
+        <div class="mb-5">
+          <div class="flex justify-between items-center mb-1.5">
+            <label class="text-xs font-medium text-slate-400 uppercase tracking-wider">Scope Creep Factor</label>
+            <span class="text-xs font-mono text-amber-400 font-semibold" id="scfDisplay">
+              {{ project.scope_creep_factor }}
+            </span>
+          </div>
+          <input type="range" id="scopeCreepSlider"
+            min="1.0" max="2.0" step="0.05"
+            value="{{ project.scope_creep_factor }}"
+            class="w-full" oninput="updateSliderDisplay('scfDisplay', this.value); debouncedPredict()"/>
+          <div class="flex justify-between text-xs text-slate-600 mt-1">
+            <span>1.0 — None</span><span>2.0 — Severe</span>
+          </div>
+          <div class="mt-1.5 text-xs text-slate-600">
+            Cumulative scope change ratio since project start.
+          </div>
+        </div>
+
+        <!-- Phase Velocity Slider -->
+        <div class="mb-5">
+          <div class="flex justify-between items-center mb-1.5">
+            <label class="text-xs font-medium text-slate-400 uppercase tracking-wider">Phase Velocity</label>
+            <span class="text-xs font-mono text-accent font-semibold" id="pvDisplay">
+              {{ project.phase_velocity }}
+            </span>
+          </div>
+          <input type="range" id="phaseVelocitySlider"
+            min="0.3" max="1.5" step="0.05"
+            value="{{ project.phase_velocity }}"
+            class="w-full" oninput="updateSliderDisplay('pvDisplay', this.value); debouncedPredict()"/>
+          <div class="flex justify-between text-xs text-slate-600 mt-1">
+            <span>0.3 — Stalled</span><span>1.5 — Accelerated</span>
+          </div>
+          <div class="mt-1.5 text-xs text-slate-600">
+            Sprint completion rate vs planned (1.0 = on target).
+          </div>
+        </div>
+
+        <!-- Defect Leakage Rate Slider -->
+        <div class="mb-5">
+          <div class="flex justify-between items-center mb-1.5">
+            <label class="text-xs font-medium text-slate-400 uppercase tracking-wider">Defect Leakage Rate</label>
+            <span class="text-xs font-mono text-purple-400 font-semibold" id="dlrDisplay">
+              {{ project.defect_leakage_rate }}
+            </span>
+          </div>
+          <input type="range" id="defectLeakageSlider"
+            min="0.0" max="0.4" step="0.01"
+            value="{{ project.defect_leakage_rate }}"
+            class="w-full" oninput="updateSliderDisplay('dlrDisplay', this.value); debouncedPredict()"/>
+          <div class="flex justify-between text-xs text-slate-600 mt-1">
+            <span>0.0 — Clean</span><span>0.4 — High risk</span>
+          </div>
+          <div class="mt-1.5 text-xs text-slate-600">
+            Proportion of defects escaping each phase gate.
+          </div>
+        </div>
+
+        <!-- Notes -->
+        <div class="mb-4">
+          <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wider">Notes (optional)</label>
+          <textarea id="trackingNotes" rows="2" placeholder="Context for this update…"
+            class="input-field w-full px-3 py-2 text-sm resize-none"></textarea>
+        </div>
+
+        <!-- Predict button -->
+        <button onclick="runPrediction()"
+          class="w-full btn-primary text-white font-semibold py-2.5 rounded-lg text-sm flex items-center justify-center gap-2">
+          <svg id="predictIcon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+          <span id="predictBtnText">Update Prediction</span>
+        </button>
+
+        <p class="text-center text-xs text-slate-600 mt-2">Auto-updates as you move sliders</p>
+      </div>
+      {% else %}
+      <!-- Developer: read-only metrics view -->
+      <div class="card p-5">
+        <div class="flex items-center gap-2 mb-4">
+          <div class="w-1.5 h-4 rounded-full bg-slate-500"></div>
+          <h3 class="font-semibold text-white text-sm">Current Metrics</h3>
+        </div>
+        <div class="space-y-4">
+          {% for label, value, color, desc in [
+            ('Scope Creep Factor', project.scope_creep_factor, 'text-amber-400', '1.0 = no creep, 2.0 = doubled scope'),
+            ('Phase Velocity',     project.phase_velocity,     'text-accent',    '1.0 = on target'),
+            ('Defect Leakage',     project.defect_leakage_rate,'text-purple-400','0.0 = no defects escaping'),
+          ] %}
+          <div class="card-sm p-3">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs text-slate-500">{{ label }}</span>
+              <span class="font-mono font-bold {{ color }}">{{ value }}</span>
+            </div>
+            <div class="text-xs text-slate-600">{{ desc }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- COL 2: Phase Task Board -->
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2">
+            <div class="w-1.5 h-4 rounded-full bg-purple-500"></div>
+            <h3 class="font-semibold text-white text-sm">Task Board</h3>
+          </div>
+          <span class="text-xs font-mono text-slate-500" id="activePhaseName">{{ project.current_phase }}</span>
+        </div>
+
+        <!-- Tasks container (populated by JS) -->
+        {% for phase in PHASES %}
+        <div id="tasks_{{ phase }}" class="space-y-2
+             {% if phase != project.current_phase %}hidden{% endif %}">
+          {% set tasks = tasks_by_phase[phase] %}
+          {% if not tasks %}
+          <div class="text-center py-6 text-slate-600 text-xs">No tasks for this phase yet.</div>
+          {% endif %}
+          {% for task in tasks %}
+          <div id="taskRow_{{ task.id }}" class="card-sm p-3
+            {% if task.status == 'To Do' %} task-todo
+            {% elif task.status == 'In Progress' %} task-inprog
+            {% elif task.status == 'Done' %} task-done
+            {% else %} task-blocked {% endif %}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex-1 min-w-0">
+                <p class="text-sm text-slate-200 font-medium leading-snug" id="taskTitle_{{ task.id }}">
+                  {{ task.title }}
+                </p>
+                {% if task.assignee %}
+                <p class="text-xs text-slate-500 mt-0.5">→ {{ task.assignee.username }}</p>
+                {% endif %}
+              </div>
+              <span class="flex-shrink-0 text-xs px-1.5 py-0.5 rounded font-mono
+                {% if task.priority == 'High' %}   prio-high
+                {% elif task.priority == 'Low' %}   prio-low
+                {% else %}                           prio-medium {% endif %}">
+                {{ task.priority[:1] }}
+              </span>
+            </div>
+            <!-- Status selector (visible to all members) -->
+            <select onchange="updateTaskStatus({{ task.id }}, this.value)"
+              class="mt-2 w-full input-field px-2 py-1 text-xs cursor-pointer">
+              {% for s in task_statuses %}
+              <option value="{{ s }}" {% if task.status == s %}selected{% endif %}>{{ s }}</option>
+              {% endfor %}
+            </select>
+            {% if is_owner and members %}
+            <select onchange="assignTask({{ task.id }}, this.value)"
+              class="mt-1 w-full input-field px-2 py-1 text-xs cursor-pointer">
+              <option value="">Unassigned</option>
+              {% for m in members %}
+              <option value="{{ m.id }}" {% if task.assigned_to_id == m.id %}selected{% endif %}>
+                {{ m.username }}
+              </option>
+              {% endfor %}
+            </select>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% endfor %}
+
+        <!-- Add task form (manager only) -->
+        {% if is_owner %}
+        <div class="mt-4 pt-4 border-t border-white/5">
+          <p class="text-xs text-slate-500 mb-2 uppercase tracking-wider font-medium">Add Task</p>
+          <input type="text" id="newTaskTitle" placeholder="Task title…"
+            class="input-field w-full px-3 py-2 text-sm mb-2"/>
+          <div class="flex gap-2">
+            <select id="newTaskPriority" class="input-field flex-1 px-2 py-1.5 text-xs cursor-pointer">
+              <option>High</option>
+              <option selected>Medium</option>
+              <option>Low</option>
+            </select>
+            <button onclick="addTask()"
+              class="btn-primary btn-sm text-white px-4 rounded-lg">+ Add</button>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+
+      <!-- COL 3: Phase Outcomes Checklist + Log -->
+      <div class="space-y-4">
+        <!-- Phase Outcomes Checklist -->
+        <div class="card p-5">
+          <div class="flex items-center gap-2 mb-4">
+            <div class="w-1.5 h-4 rounded-full bg-emerald-400"></div>
+            <h3 class="font-semibold text-white text-sm">Phase Outcomes</h3>
+          </div>
+          {% for phase in PHASES %}
+          <div id="outcomes_{{ phase }}" class="{% if phase != project.current_phase %}hidden{% endif %}">
+            <div class="text-xs text-slate-500 mb-3 font-mono uppercase tracking-wider">{{ phase }} Deliverables</div>
+            <div class="space-y-2">
+              {% for item in phase_outcomes[phase] %}
+              <div class="check-item flex items-start gap-2.5">
+                <input type="checkbox" id="check_{{ phase }}_{{ loop.index }}"
+                  class="mt-0.5 flex-shrink-0 w-4 h-4 rounded border-slate-600 bg-surface-3 text-accent cursor-pointer accent-accent"/>
+                <label for="check_{{ phase }}_{{ loop.index }}"
+                  class="text-xs text-slate-400 leading-relaxed cursor-pointer select-none hover:text-slate-300 transition-colors">
+                  {{ item }}
+                </label>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+
+        <!-- Stage Tracking Log -->
+        <div class="card p-5">
+          <div class="flex items-center gap-2 mb-4">
+            <div class="w-1.5 h-4 rounded-full bg-accent/60"></div>
+            <h3 class="font-semibold text-white text-sm">Prediction Log</h3>
+          </div>
+          <div class="space-y-2.5 max-h-64 overflow-y-auto scrollbar-thin pr-1" id="stageLogs">
+            {% if stage_logs %}
+              {% for log in stage_logs %}
+              <div class="log-entry pl-3 py-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-mono text-accent">{{ log.predicted_duration }}w</span>
+                  <span class="text-xs text-slate-600">{{ log.phase }}</span>
+                </div>
+                <div class="text-xs text-slate-600 font-mono mt-0.5">
+                  scf={{ log.scope_creep_factor }} · pv={{ log.phase_velocity }} · dlr={{ log.defect_leakage_rate }}
+                </div>
+                <div class="text-xs text-slate-700 mt-0.5">
+                  {{ log.created_at.strftime('%b %d %H:%M') }}
+                </div>
+              </div>
+              {% endfor %}
+            {% else %}
+              <p class="text-xs text-slate-600 text-center py-4">No prediction history yet.</p>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Team Management (Manager only) -->
+        {% if is_owner %}
+        <div class="card p-5">
+          <div class="flex items-center gap-2 mb-4">
+            <div class="w-1.5 h-4 rounded-full bg-rose-400"></div>
+            <h3 class="font-semibold text-white text-sm">Team</h3>
+          </div>
+
+          <!-- Current members -->
+          {% if members %}
+          <div class="space-y-1.5 mb-3">
+            {% for m in members %}
+            <div class="flex items-center gap-2 card-sm px-3 py-2">
+              <div class="w-6 h-6 rounded-full bg-accent/20 flex items-center justify-center">
+                <span class="text-xs font-mono text-accent">{{ m.username[0]|upper }}</span>
+              </div>
+              <span class="text-xs text-slate-300 flex-1">{{ m.username }}</span>
+              <span class="text-xs text-slate-600 font-mono">{{ m.role[:3] }}</span>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-xs text-slate-600 mb-3">No team members assigned yet.</p>
+          {% endif %}
+
+          <!-- Add member -->
+          <form method="POST" action="{{ url_for('add_member', project_id=project.id) }}"
+                class="flex gap-2">
+            <select name="member_id" class="input-field flex-1 px-2 py-1.5 text-xs cursor-pointer">
+              <option value="">Select developer…</option>
+              {% set member_ids = members | map(attribute='id') | list %}
+              {% for dev in context_developers if dev.id not in member_ids %}
+              <option value="{{ dev.id }}">{{ dev.username }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn-primary btn-sm text-white px-3 rounded-lg">Add</button>
+          </form>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ────────────────────────────────────────────────────────────────────── -->
+  <!-- JAVASCRIPT                                                              -->
+  <!-- ────────────────────────────────────────────────────────────────────── -->
+  <script>
+    const PROJECT_ID   = {{ project.id }};
+    const BASELINE_WKS = {{ project.baseline_duration_weeks }};
+    const IS_MANAGER   = {{ 'true' if is_owner else 'false' }};
+    let   activePhase  = '{{ project.current_phase }}';
+    let   predictTimer = null;
+
+    // ── UI Helpers ───────────────────────────────────────────────────────────
+
+    function showToast(msg, type='info') {
+      const t = document.getElementById('toast');
+      const m = document.getElementById('toastMsg');
+      m.textContent = msg;
+      t.className = t.className.replace(/hidden/,'').replace(/(border-\w+-\d+\/\d+|text-\w+-\d+)/g,'');
+      const styles = {
+        success: 'border-emerald-700/40 text-emerald-300',
+        error:   'border-rose-700/40 text-rose-300',
+        info:    'border-accent/30 text-accent',
+        warning: 'border-amber-700/40 text-amber-300',
+      };
+      t.classList.add(...(styles[type]||styles.info).split(' '));
+      t.classList.remove('hidden');
+      setTimeout(()=>t.classList.add('hidden'), 3200);
+    }
+
+    function updateSliderDisplay(id, val) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = parseFloat(val).toFixed(2);
+    }
+
+    // ── Phase Tab Switching ───────────────────────────────────────────────────
+
+    function switchPhase(phase) {
+      activePhase = phase;
+
+      // Update tabs
+      document.querySelectorAll('.phase-tab').forEach(btn => {
+        const isActive = btn.textContent.trim().startsWith(phase);
+        btn.classList.toggle('active', isActive);
+      });
+
+      // Show/hide task boards
+      {{ PHASES | tojson }}.forEach(p => {
+        const el = document.getElementById('tasks_'+p);
+        if (el) el.classList.toggle('hidden', p !== phase);
+        const out = document.getElementById('outcomes_'+p);
+        if (out) out.classList.toggle('hidden', p !== phase);
+      });
+
+      // Update phase labels
+      document.getElementById('activePhaseName').textContent = phase;
+
+      // Update phase selector if present
+      const sel = document.getElementById('phaseSelector');
+      if (sel) sel.value = phase;
+
+      document.getElementById('currentPhaseLabel').textContent = phase;
+    }
+
+    // ── Neural Network Prediction (AJAX) ─────────────────────────────────────
+
+    function debouncedPredict() {
+      clearTimeout(predictTimer);
+      predictTimer = setTimeout(runPrediction, 600);
+    }
+
+    async function runPrediction() {
+      if (!IS_MANAGER) return;
+
+      const scf   = parseFloat(document.getElementById('scopeCreepSlider').value);
+      const pv    = parseFloat(document.getElementById('phaseVelocitySlider').value);
+      const dlr   = parseFloat(document.getElementById('defectLeakageSlider').value);
+      const phase = document.getElementById('phaseSelector').value;
+      const notes = document.getElementById('trackingNotes').value;
+
+      // Visual loading state
+      const btn  = document.getElementById('predictBtnText');
+      const icon = document.getElementById('predictIcon');
+      btn.textContent = 'Computing…';
+      icon.innerHTML  = '<circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2" fill="none" stroke-dasharray="30 10" class="animate-spin"/>';
+
+      try {
+        const resp = await fetch('/api/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: PROJECT_ID, scope_creep_factor: scf,
+                                  phase_velocity: pv, defect_leakage_rate: dlr,
+                                  current_phase: phase, notes: notes }),
+        });
+
+        if (!resp.ok) { showToast('Prediction request failed.', 'error'); return; }
+
+        const data = await resp.json();
+        updatePredictionUI(data, scf, pv, dlr);
+        appendLogEntry(data, phase, scf, pv, dlr);
+        showToast(`Projection updated → ${data.duration_weeks}w`, 'success');
+
+      } catch(e) {
+        showToast('Network error during prediction.', 'error');
+        console.error(e);
+      } finally {
+        btn.textContent = 'Update Prediction';
+        icon.innerHTML  = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>';
+      }
+    }
+
+    function updatePredictionUI(data, scf, pv, dlr) {
+      const delta   = Math.round((data.duration_weeks - BASELINE_WKS) * 10) / 10;
+      const projEl  = document.getElementById('projectedWeeks');
+      const deltaEl = document.getElementById('deltaDisplay');
+      const deltaTx = document.getElementById('deltaText');
+
+      projEl.innerHTML = data.duration_weeks + '<span class="text-sm text-slate-500">w</span>';
+      projEl.className = projEl.className.replace(/text-(rose|emerald|white)-\d{3}/g,'');
+      projEl.classList.add(delta > 0 ? 'text-rose-400' : delta < 0 ? 'text-emerald-400' : 'text-white');
+
+      deltaTx.textContent = (delta >= 0 ? '+' : '') + delta + 'w from baseline';
+      deltaTx.className   = 'text-sm font-mono font-semibold ' + (delta>0?'text-rose-400':delta<0?'text-emerald-400':'text-slate-500');
+      deltaEl.className   = 'text-center mb-4 py-2 rounded-lg ' + (delta>0?'bg-rose-900/20 border border-rose-700/20':delta<0?'bg-emerald-900/20 border border-emerald-700/20':'bg-surface-2 border border-surface-3');
+
+      document.getElementById('sdlcLabel').textContent = data.sdlc_label;
+      document.getElementById('metricSCF').textContent  = scf.toFixed(2);
+      document.getElementById('metricPV').textContent   = pv.toFixed(2);
+      document.getElementById('metricDLR').textContent  = dlr.toFixed(2);
+    }
+
+    function appendLogEntry(data, phase, scf, pv, dlr) {
+      const now     = new Date();
+      const timeStr = now.toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+      const logsEl  = document.getElementById('stageLogs');
+      const entry   = document.createElement('div');
+      entry.className = 'log-entry pl-3 py-1';
+      entry.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-mono text-accent">${data.duration_weeks}w</span>
+          <span class="text-xs text-slate-600">${phase}</span>
+        </div>
+        <div class="text-xs text-slate-600 font-mono mt-0.5">
+          scf=${scf.toFixed(2)} · pv=${pv.toFixed(2)} · dlr=${dlr.toFixed(2)}
+        </div>
+        <div class="text-xs text-slate-700 mt-0.5">${timeStr}</div>
+      `;
+      logsEl.insertBefore(entry, logsEl.firstChild);
+    }
+
+    // ── Task Management ──────────────────────────────────────────────────────
+
+    async function updateTaskStatus(taskId, status) {
+      try {
+        const resp = await fetch('/task/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task_id: taskId, status: status }),
+        });
+        const data = await resp.json();
+        if (!data.ok) { showToast('Could not update task.', 'error'); return; }
+
+        // Update row border colour
+        const row = document.getElementById('taskRow_'+taskId);
+        if (row) {
+          row.className = row.className.replace(/task-(todo|inprog|done|blocked)/g,'');
+          const cls = { 'To Do':'task-todo','In Progress':'task-inprog','Done':'task-done','Blocked':'task-blocked' };
+          row.classList.add(cls[data.status] || 'task-todo');
+        }
+        showToast(`Task → ${data.status}`, 'success');
+      } catch(e) { showToast('Network error.','error'); }
+    }
+
+    async function assignTask(taskId, userId) {
+      try {
+        const resp = await fetch('/task/assign', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task_id: taskId, user_id: userId||null }),
+        });
+        const data = await resp.json();
+        if (data.ok) showToast(data.assigned_to ? `Assigned to ${data.assigned_to}` : 'Unassigned', 'info');
+      } catch(e) { showToast('Network error.','error'); }
+    }
+
+    async function addTask() {
+      const title    = document.getElementById('newTaskTitle').value.trim();
+      const priority = document.getElementById('newTaskPriority').value;
+      if (!title) { showToast('Task title cannot be empty.','warning'); return; }
+
+      try {
+        const resp = await fetch('/task/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: PROJECT_ID, phase: activePhase, title, priority }),
+        });
+        const data = await resp.json();
+        if (!data.ok) { showToast(data.error||'Error','error'); return; }
+
+        // Inject new task card into DOM
+        const container = document.getElementById('tasks_'+activePhase);
+        const noMsg = container.querySelector('.text-center');
+        if (noMsg) noMsg.remove();
+
+        const div = document.createElement('div');
+        div.id        = 'taskRow_'+data.task_id;
+        div.className = 'card-sm p-3 task-todo';
+        div.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex-1 min-w-0">
+              <p class="text-sm text-slate-200 font-medium leading-snug">${data.title}</p>
+            </div>
+            <span class="flex-shrink-0 text-xs px-1.5 py-0.5 rounded font-mono ${
+              data.priority==='High'?'prio-high':data.priority==='Low'?'prio-low':'prio-medium'
+            }">${data.priority[0]}</span>
+          </div>
+          <select onchange="updateTaskStatus(${data.task_id}, this.value)"
+            class="mt-2 w-full input-field px-2 py-1 text-xs cursor-pointer">
+            <option>To Do</option><option>In Progress</option><option>Done</option><option>Blocked</option>
+          </select>
+        `;
+        container.insertBefore(div, container.querySelector('div.mt-4')?.previousSibling || null);
+        container.insertBefore(div, container.querySelector('.mt-4'));
+        document.getElementById('newTaskTitle').value = '';
+        showToast('Task added.','success');
+      } catch(e) { showToast('Network error.','error'); }
+    }
+
+    // Pass developers list to template context for add member dropdown
+    // (injected via context processor in app.py as context_developers)
+  </script>
+</body>
+</html>

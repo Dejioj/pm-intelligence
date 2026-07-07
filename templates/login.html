@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>PM Intelligence — {% if page == 'register' %}Create Account{% else %}Sign In{% endif %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter','sans-serif'], mono: ['JetBrains Mono','monospace'] },
+          colors: {
+            surface: { DEFAULT:'#0f1117', 1:'#161b25', 2:'#1d2535', 3:'#252e42' },
+            accent:  { DEFAULT:'#4f8ef7', dim:'#3a6fd4', glow:'rgba(79,142,247,0.15)' },
+            emerald: { signal:'#10d97e' },
+            amber:   { signal:'#f59e0b' },
+            rose:    { signal:'#f43f5e' },
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background-color: #0f1117; font-family: 'Inter', sans-serif; }
+    .grid-bg {
+      background-image: linear-gradient(rgba(79,142,247,0.04) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(79,142,247,0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    .card-border { border: 1px solid rgba(79,142,247,0.15); }
+    .input-field {
+      background: #161b25; border: 1px solid rgba(79,142,247,0.2);
+      border-radius: 8px; color: #e2e8f0; transition: border-color .2s, box-shadow .2s;
+    }
+    .input-field:focus { outline: none; border-color: #4f8ef7; box-shadow: 0 0 0 3px rgba(79,142,247,0.12); }
+    .input-field::placeholder { color: #4a5568; }
+    .btn-primary {
+      background: linear-gradient(135deg, #4f8ef7 0%, #3a6fd4 100%);
+      transition: opacity .2s, transform .1s;
+    }
+    .btn-primary:hover { opacity: .92; transform: translateY(-1px); }
+    .btn-primary:active { transform: translateY(0); }
+    .logo-pulse { animation: pulse-ring 3s ease-in-out infinite; }
+    @keyframes pulse-ring {
+      0%,100% { box-shadow: 0 0 0 0 rgba(79,142,247,0.3); }
+      50%      { box-shadow: 0 0 0 12px rgba(79,142,247,0); }
+    }
+  </style>
+</head>
+<body class="h-full grid-bg flex items-center justify-center min-h-screen p-4">
+
+  <!-- Background glow -->
+  <div class="fixed inset-0 pointer-events-none overflow-hidden">
+    <div class="absolute -top-40 -left-40 w-96 h-96 bg-accent/5 rounded-full blur-3xl"></div>
+    <div class="absolute -bottom-40 -right-40 w-96 h-96 bg-purple-600/5 rounded-full blur-3xl"></div>
+  </div>
+
+  <div class="relative w-full max-w-md">
+
+    <!-- Logo block -->
+    <div class="text-center mb-8">
+      <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-surface-1 card-border logo-pulse mb-4">
+        <svg class="w-7 h-7 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+            d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9m-2 0H7m-2 0V9m0 0H3m0 0v10a2 2 0 002 2h4"/>
+        </svg>
+      </div>
+      <h1 class="text-2xl font-bold text-white tracking-tight">PM Intelligence</h1>
+      <p class="text-slate-500 text-sm mt-1 font-mono">Neural-Guided Project Management</p>
+    </div>
+
+    <!-- Flash messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="mb-4 space-y-2">
+          {% for category, message in messages %}
+          <div class="flex items-start gap-3 px-4 py-3 rounded-lg text-sm
+            {% if category == 'success' %} bg-emerald-900/30 border border-emerald-700/40 text-emerald-300
+            {% elif category == 'error' %}  bg-rose-900/30    border border-rose-700/40    text-rose-300
+            {% elif category == 'warning' %} bg-amber-900/30  border border-amber-700/40   text-amber-300
+            {% else %}                      bg-blue-900/30    border border-blue-700/40     text-blue-300
+            {% endif %}">
+            <span class="flex-1">{{ message }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <!-- Error code display (404 / 403) -->
+    {% if error_code %}
+    <div class="bg-surface-1 card-border rounded-2xl p-8 text-center">
+      <div class="text-6xl font-bold font-mono text-accent mb-3">{{ error_code }}</div>
+      <p class="text-slate-300 mb-6">{{ error_msg }}</p>
+      <a href="{{ url_for('dashboard') }}"
+         class="inline-block px-6 py-2.5 rounded-lg btn-primary text-white font-medium text-sm">
+        Back to Dashboard
+      </a>
+    </div>
+
+    {% elif page == 'register' %}
+    <!-- ── REGISTRATION FORM ── -->
+    <div class="bg-surface-1 card-border rounded-2xl p-8 shadow-2xl">
+      <h2 class="text-lg font-semibold text-white mb-1">Create account</h2>
+      <p class="text-slate-500 text-sm mb-6">Join the PM Intelligence platform</p>
+
+      <form method="POST" action="{{ url_for('register') }}" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wider">Username</label>
+          <input type="text" name="username" required autocomplete="username"
+            value="{{ form_data.username if form_data else '' }}"
+            placeholder="e.g. john_doe"
+            class="input-field w-full px-4 py-2.5 text-sm"/>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wider">Email</label>
+          <input type="email" name="email" required autocomplete="email"
+            value="{{ form_data.email if form_data else '' }}"
+            placeholder="you@company.com"
+            class="input-field w-full px-4 py-2.5 text-sm"/>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wider">Role</label>
+          <select name="role" class="input-field w-full px-4 py-2.5 text-sm cursor-pointer">
+            <option value="Manager" {% if form_data and form_data.role == 'Manager' %}selected{% endif %}>
+              Manager — Create &amp; oversee projects
+            </option>
+            <option value="Developer" {% if form_data and form_data.role == 'Developer' %}selected{% endif %}>
+              Developer / Client — View &amp; update tasks
+            </option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wider">Password</label>
+          <input type="password" name="password" required autocomplete="new-password"
+            placeholder="Min. 6 characters"
+            class="input-field w-full px-4 py-2.5 text-sm"/>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wider">Confirm Password</label>
+          <input type="password" name="confirm_password" required autocomplete="new-password"
+            placeholder="Repeat password"
+            class="input-field w-full px-4 py-2.5 text-sm"/>
+        </div>
+
+        <button type="submit" class="w-full btn-primary text-white font-semibold py-2.5 rounded-lg text-sm mt-2">
+          Create Account
+        </button>
+      </form>
+
+      <p class="text-center text-slate-500 text-sm mt-5">
+        Already have an account?
+        <a href="{{ url_for('login') }}" class="text-accent hover:underline font-medium">Sign in</a>
+      </p>
+    </div>
+
+    {% else %}
+    <!-- ── LOGIN FORM ── -->
+    <div class="bg-surface-1 card-border rounded-2xl p-8 shadow-2xl">
+      <h2 class="text-lg font-semibold text-white mb-1">Welcome back</h2>
+      <p class="text-slate-500 text-sm mb-6">Sign in to your workspace</p>
+
+      <form method="POST" action="{{ url_for('login') }}" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wider">Username</label>
+          <input type="text" name="username" required autofocus autocomplete="username"
+            placeholder="Your username"
+            class="input-field w-full px-4 py-2.5 text-sm"/>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wider">Password</label>
+          <input type="password" name="password" required autocomplete="current-password"
+            placeholder="••••••••"
+            class="input-field w-full px-4 py-2.5 text-sm"/>
+        </div>
+
+        <button type="submit" class="w-full btn-primary text-white font-semibold py-2.5 rounded-lg text-sm mt-2">
+          Sign In
+        </button>
+      </form>
+
+      <!-- Demo credentials hint -->
+      <div class="mt-5 p-3 rounded-lg bg-surface-2 border border-surface-3">
+        <p class="text-xs text-slate-500 font-mono text-center">
+          Demo → <span class="text-accent">admin</span> / <span class="text-accent">admin123</span>
+          &nbsp;|&nbsp; <span class="text-emerald-400">developer1</span> / <span class="text-emerald-400">dev123</span>
+        </p>
+      </div>
+
+      <p class="text-center text-slate-500 text-sm mt-5">
+        New here?
+        <a href="{{ url_for('register') }}" class="text-accent hover:underline font-medium">Create an account</a>
+      </p>
+    </div>
+    {% endif %}
+
+    <p class="text-center text-slate-600 text-xs mt-6">
+      PM Intelligence Platform &copy; {{ now.year }} · Deep Learning Core v1.0
+    </p>
+  </div>
+</body>
+</html>
